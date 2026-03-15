@@ -1,0 +1,121 @@
+################# MODEL = GEMINI 3.1 PRO preview #################
+
+--- EXTRACTION SUCCESS ---
+{
+  "ideas": [
+    {
+      "concept_name": "RL-Based HVAC Optimization Framework",
+      "brief_summary": "A framework using Reinforcement Learning to optimize building HVAC systems by overriding setpoints or direct control signals. It balances energy consumption, temperature, and CO2 levels while aiming to remain explainable and customizable.",
+      "suggested_tags": [
+        "Machine Learning",
+        "Engineering",
+        "HVAC"
+      ],
+      "maturity_score": 4,
+      "questions_to_explore": [
+        "How does optimization performance scale with an increasing number of setpoints?",
+        "How can we isolate the energy savings of the RL agent from the baseline model's inherent physics?"
+      ]
+    },
+    {
+      "concept_name": "The Modeling Bottleneck in Optimal Control",
+      "brief_summary": "The realization that developing an optimal control algorithm is relatively trivial compared to the immense effort required to build a reliable, high-fidelity HVAC model. While envelope modeling is easily automated, HVAC system modeling suffers from high dimensionality and complex physics.",
+      "suggested_tags": [
+        "Systems Design",
+        "Engineering"
+      ],
+      "maturity_score": 7,
+      "questions_to_explore": [
+        "Can we create a generalized mathematical model for HVAC systems that bypasses manual component modeling?",
+        "How do we handle black-box FMU parameters during estimation?"
+      ]
+    },
+    {
+      "concept_name": "Intermediate Ontology for HVAC Control Logic",
+      "brief_summary": "Creating a structured ontology inspired by SAREF and CTRLont to map and manage the complex safety and operational logic of building control systems. This standardizes inputs, outputs, and safety requirements like anti-freezing and minimum outside air.",
+      "suggested_tags": [
+        "Computer Science",
+        "Ontology"
+      ],
+      "maturity_score": 2,
+      "questions_to_explore": [
+        "What level of complexity is intermediate enough to be useful without being overly burdensome?",
+        "How can this ontology integrate with automated Modelica FMU generation?"
+      ]
+    },
+    {
+      "concept_name": "Automated Modelica FMU Generation",
+      "brief_summary": "Automatically generating Modelica FMU models for complex control logic and wrapping them as T4B components. This approach seeks to bypass manual coding of finite state machines and PI controllers by using programmatic generation.",
+      "suggested_tags": [
+        "Software Engineering",
+        "Simulation"
+      ],
+      "maturity_score": 2,
+      "questions_to_explore": [
+        "Which Modelica compiler offers the best API for automated generation?",
+        "Can block diagrams be procedurally generated from standard HVAC specifications?"
+      ]
+    },
+    {
+      "concept_name": "Direct Signal Override in Opaque Systems",
+      "brief_summary": "A control strategy proposing that if a building's existing controller is too complex or opaque to model accurately for RL training, the optimal controller should bypass setpoint manipulation and override the low-level control signals directly.",
+      "suggested_tags": [
+        "Control Theory",
+        "Engineering"
+      ],
+      "maturity_score": 3,
+      "questions_to_explore": [
+        "What are the safety implications of bypassing the supervisory control logic?",
+        "How can we ensure hardware constraints are respected when directly overriding signals?"
+      ]
+    }
+  ]
+}
+
+################# MODEL = GEMINI 3.1 FLASH LITE preview #################
+
+--- EXTRACTION SUCCESS ---
+{
+  "ideas": [
+    {
+      "concept_name": "RL-Based HVAC Control Optimization",
+      "brief_summary": "A framework for optimizing building HVAC systems using Reinforcement Learning (RL) to manage setpoints and energy consumption. The approach focuses on balancing thermal comfort and CO2 levels against energy usage while navigating the complexity of existing building control logic.",
+      "suggested_tags": [
+        "Engineering",
+        "Energy",
+        "AI"
+      ],
+      "maturity_score": 4,
+      "questions_to_explore": [
+        "How can we effectively model complex, legacy HVAC control logic without manual, error-prone replication?",
+        "What is the optimal balance between model fidelity and computational efficiency for training RL agents in building environments?"
+      ]
+    },
+    {
+      "concept_name": "Control System Ontology for Buildings",
+      "brief_summary": "The development of a standardized ontology to map building control logic, inspired by SAREF and CTRLont. This would provide a structured way to define safety-critical constraints, operational modes, and setpoint hierarchies across diverse building systems.",
+      "suggested_tags": [
+        "Engineering",
+        "Data Science"
+      ],
+      "maturity_score": 2,
+      "questions_to_explore": [
+        "Can an intermediate-level ontology sufficiently capture the nuances of both rule-based and data-driven control strategies?",
+        "How can this ontology facilitate the automated generation of simulation models for RL training?"
+      ]
+    },
+    {
+      "concept_name": "SINDy for HVAC Controller Emulation",
+      "brief_summary": "Using Sparse Identification of Nonlinear Dynamics (SINDy) to model complex HVAC controller behaviors, such as finite state machines and PI loops, based on observed data. This aims to create simplified, data-driven representations of black-box controllers for use in RL training environments.",
+      "suggested_tags": [
+        "Engineering",
+        "AI"
+      ],
+      "maturity_score": 3,
+      "questions_to_explore": [
+        "Is SINDy capable of capturing the discrete switching logic inherent in HVAC operation modes?",
+        "How does the performance of a SINDy-emulated controller compare to the original system in terms of energy efficiency and constraint satisfaction?"
+      ]
+    }
+  ]
+}

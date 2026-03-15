@@ -1,0 +1,9 @@
+.env
+.env.example
+
+# Python
+__pycache__
+*.pyc
+
+# Notion
+mock_notion_responses.json

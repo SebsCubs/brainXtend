@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+pydantic
+chromadb-client
+python-dotenv
+langchain-google-genai
+langchain-core
+notion-client
+google-generativeai

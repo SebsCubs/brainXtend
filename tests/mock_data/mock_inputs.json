@@ -1,0 +1,38 @@
+[
+    {
+        "id": "mock_unprocessed_entry_1",
+        "url": "https://notion.so/mock_unprocessed_entry_1",
+        "properties": {
+            "Name": {
+                "title": [
+                    {
+                        "plain_text": "Integration test architecture"
+                    }
+                ]
+            },
+            "Status": {
+                "select": {
+                    "name": "Unprocessed"
+                }
+            }
+        }
+    },
+    {
+        "id": "mock_unprocessed_entry_2",
+        "url": "https://notion.so/mock_unprocessed_entry_2",
+        "properties": {
+            "Name": {
+                "title": [
+                    {
+                        "plain_text": "Empty idea note"
+                    }
+                ]
+            },
+            "Status": {
+                "select": {
+                    "name": "Unprocessed"
+                }
+            }
+        }
+    }
+]

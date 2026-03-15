@@ -1,0 +1,30 @@
+{
+    "extracted_ideas": {
+        "ideas": [
+            {
+                "concept_name": "Integration testing with pytest",
+                "summary": "Use pytest with mock data to test full pipeline.",
+                "tags": ["testing", "python", "pytest"],
+                "related_concepts": ["unit testing"]
+            }
+        ]
+    },
+    "empty_extracted_ideas": {
+        "ideas": []
+    },
+    "chromadb_match_result": {
+        "ids": [["existing_idea_id_1"]],
+        "distances": [[0.1]],
+        "metadatas": [[{"concept": "Integration tests"}]]
+    },
+    "chromadb_no_match_result": {
+        "ids": [["existing_idea_id_2"]],
+        "distances": [[0.5]],
+        "metadatas": [[{"concept": "Unrelated topic"}]]
+    },
+    "chromadb_empty_result": {
+        "ids": [],
+        "distances": [],
+        "metadatas": []
+    }
+}

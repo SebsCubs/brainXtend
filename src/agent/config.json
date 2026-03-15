@@ -1,0 +1,19 @@
+{
+  "extraction": {
+    "_model_name_previous": "gemini-3.1-flash-lite-preview",
+    "model_name": "gemini-3.1-pro-preview",
+    "temperature": 0.0,
+    "system_prompts": {
+      "extraction": "extraction_prompt.md",
+      "main": "main_prompt.md"
+    }
+  },
+  "merge": {
+    "_model_name_previous": "gemini-3.1-flash-lite-preview",
+    "model_name": "gemini-3.1-pro-preview",
+    "temperature": 0.2,
+    "system_prompts": {
+      "merge": "merge_prompt.md"
+    }
+  }
+}
