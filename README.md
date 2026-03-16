@@ -19,6 +19,7 @@ BrainXtend watches a Notion "inbox" database (Database A) for new journal (Or id
   - [Running Locally (without Docker)](#running-locally-without-docker)
 - [API Reference](#api-reference)
 - [Testing](#testing)
+- [Observability](#observability)
 - [Configuration](#configuration)
 
 ---
@@ -94,13 +95,15 @@ When routing an idea, BrainXtend writes to **Notion first**, then to ChromaDB. I
 
 ```
 brainXtend/
-├── docker-compose.yml          # Orchestrates API + ChromaDB containers
+├── docker-compose.yml          # Orchestrates API + ChromaDB + Langfuse
 ├── Dockerfile                  # Python 3.11-slim image for the API
 ├── requirements.txt            # Python dependencies
 ├── .env                        # API keys & Notion database IDs (not committed)
 │
 ├── src/
 │   ├── main.py                 # FastAPI app, endpoints, dependency injection
+│   ├── logging_config.py       # Structured JSON logging, ContextVars, stage_timer
+│   ├── tracing.py              # Langfuse startup configuration
 │   ├── agent/
 │   │   ├── config.json         # LLM model names & temperature settings
 │   │   ├── extraction.py       # Gemini-powered idea extraction agent
@@ -123,6 +126,11 @@ brainXtend/
 │       ├── mock_inputs.json
 │       └── mock_outputs.json
 │
+├── agents_md/
+│   ├── bootstrap.md            # Project overview & architecture reference
+│   ├── Observability.md        # Full observability reference (logging + tracing)
+│   └── GETTING_STARTED.md      # Quickstart guide
+│
 └── data/
     ├── mocks/                  # Cached Notion API responses for dev
     └── vector_db/              # ChromaDB persistent storage (Docker volume)
@@ -140,6 +148,7 @@ brainXtend/
 | **Vector Database** | [ChromaDB](https://www.trychroma.com/) with `gemini-embedding-001` embeddings |
 | **Knowledge Base** | [Notion API](https://developers.notion.com/) via `notion-client` |
 | **Containerization** | Docker & Docker Compose |
+| **Observability** | [Langfuse](https://langfuse.com/) (self-hosted LLM tracing) + structured JSON logging via Python stdlib |
 | **Testing** | pytest with FastAPI TestClient & unittest.mock |
 
 ---
@@ -168,7 +177,7 @@ GOOGLE_API_KEY="your-google-ai-api-key"
 
 ### Running with Docker Compose
 
-This is the recommended approach. It starts both the BrainXtend API and a persistent ChromaDB instance:
+This is the recommended approach. It starts the BrainXtend API, ChromaDB, and a self-hosted Langfuse instance for LLM tracing:
 
 ```bash
 # 1. Clone the repository
@@ -178,11 +187,15 @@ cd brainXtend
 # 2. Create your .env file (see above)
 
 # 3. Build and start the services
-docker-compose up --build -d
+docker compose up --build -d
 
-# 4. The API is now available at http://localhost:8082
-#    ChromaDB is available at http://localhost:8000
+# 4. Services available at:
+#    API         → http://localhost:8082
+#    ChromaDB    → http://localhost:8000
+#    Langfuse UI → http://localhost:3000 (admin@brainxtend.local / brainxtend-admin)
 ```
+
+Langfuse is auto-provisioned with API keys on first boot — traces flow immediately with no manual setup.
 
 ### Running Locally (without Docker)
 
@@ -250,14 +263,11 @@ curl -X POST http://localhost:8082/upsert \
 The test suite uses **pytest** with mocked dependencies (no external API calls or live databases needed):
 
 ```bash
-# Run all tests
-pytest
-
-# Run with verbose output
-pytest -v
+# Run all tests (using the brainxtend conda environment)
+conda run -n brainxtend python -m pytest tests/ -v
 
 # Run a specific test file
-pytest tests/test_pipeline.py
+conda run -n brainxtend python -m pytest tests/test_pipeline.py -v
 ```
 
 Tests are organized as:
@@ -269,6 +279,31 @@ Tests are organized as:
 | `test_vector_store.py` | ChromaDB search and upsert behavior |
 
 All external dependencies (Notion API, ChromaDB, Gemini LLM) are fully mocked via `conftest.py` fixtures and FastAPI dependency overrides.
+
+---
+
+## Observability
+
+Every pipeline run is observable through two complementary layers:
+
+| Layer | What it captures | Where to look |
+|-------|-----------------|---------------|
+| **Structured logging** | Pipeline orchestration: `pipeline_run_id`, `entry_id`, `stage`, `duration_ms`, `route_decision`, `similarity_score`, errors | `docker compose logs -f brainxtend-api` |
+| **Langfuse tracing** | LLM internals: full prompts, responses, token usage, latency, span trees | http://localhost:3000 |
+
+Structured logging is always active (zero external dependencies). Langfuse tracing activates when `LANGFUSE_SECRET_KEY` and `LANGFUSE_PUBLIC_KEY` are set — all instrumentation becomes a no-op when they are absent.
+
+Every log line is a single JSON object. Use `jq` to filter:
+
+```bash
+# Logs for a specific pipeline run
+docker compose logs brainxtend-api --no-log-prefix | jq 'select(.pipeline_run_id == "RUN_ID")'
+
+# Stage durations only
+docker compose logs brainxtend-api --no-log-prefix | jq 'select(.duration_ms)'
+```
+
+See `agents_md/Observability.md` for the full architecture, field reference, and maintenance rules.
 
 ---
 
