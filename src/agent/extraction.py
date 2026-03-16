@@ -8,12 +8,9 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
+from langfuse import observe
+from langfuse.langchain import CallbackHandler as LangfuseCallbackHandler
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-)
 logger = logging.getLogger(__name__)
 
 # ==========================================
@@ -71,7 +68,7 @@ class NotionThoughtExtractor:
         extraction_prompt_file = str(prompts_config.get("extraction", "extraction_prompt.md"))
         main_prompt_file = str(prompts_config.get("main", "main_prompt.md"))
 
-        # Temperature is set to 0.0 for maximum determinism and reliability.
+        self.model_name = model_name
         self.llm = ChatGoogleGenerativeAI(model=model_name, temperature=temperature)
         
         # This uses Gemini's native function-calling/JSON mode under the hood.
@@ -118,6 +115,7 @@ class NotionThoughtExtractor:
                 text += self._extract_text_from_blocks(block["children"])
         return text
 
+    @observe(name="extract_from_entry")
     def extract_from_entry(self, entry: dict) -> Optional[ExtractionResult]:
         """Extracts ideas from a Notion entry containing page blocks."""
         blocks = entry.get("page_blocks", [])
@@ -133,22 +131,42 @@ class NotionThoughtExtractor:
 
         return self.extract(raw_text_to_process)
 
+    @observe(name="extraction_chain")
     def extract(self, raw_text: str) -> Optional[ExtractionResult]:
         """Runs the extraction chain with basic error handling."""
         if not raw_text or len(raw_text.strip()) < 10:
-            logger.warning("Input text too short for extraction. Skipping.")
+            logger.warning("Input text too short for extraction — skipping")
             return None
 
-        logger.info(f"Extracting ideas from text (Length: {len(raw_text)} chars)...")
+        logger.info(
+            "Extracting ideas from text (length: %d chars)", len(raw_text),
+            extra={"model_name": self.model_name},
+        )
         try:
-            # In a production environment, this call would be wrapped in a LangSmith tracer
-            result: ExtractionResult = self.chain.invoke({"raw_text": raw_text})
-            logger.info(f"Successfully extracted {len(result.ideas)} ideas.")
+            langfuse_handler = LangfuseCallbackHandler()
+            result: ExtractionResult = self.chain.invoke(
+                {"raw_text": raw_text},
+                config={"callbacks": [langfuse_handler]}
+            )
+
+            token_count = None
+            if hasattr(langfuse_handler, "total_tokens"):
+                token_count = langfuse_handler.total_tokens
+
+            logger.info(
+                "Successfully extracted %d idea(s)", len(result.ideas),
+                extra={"model_name": self.model_name, "token_count": token_count},
+            )
             return result
-            
+
         except Exception as e:
-            # MLE Note: Catching errors here prevents one bad LLM response from crashing the whole pipeline
-            logger.error(f"Failed to extract ideas due to LLM/Parsing error: {e}")
+            logger.error(
+                "Failed to extract ideas due to LLM/Parsing error",
+                extra={
+                    "model_name": self.model_name,
+                    "error": {"type": type(e).__name__, "detail": str(e)},
+                },
+            )
             return None
 
 

@@ -1,21 +1,25 @@
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Depends
 import os
 import logging
+from uuid import uuid4
 from pydantic import BaseModel
 from typing import Dict, Any, Optional
+from langfuse import observe, get_client
 from src.db.vector_store import IdeaVectorStore
 from src.agent.extraction import NotionThoughtExtractor
 from src.agent.routing import SemanticRouter
 from src.connectors.notion_connector import NotionConnector
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+from src.tracing import configure_tracing
+from src.logging_config import (
+    configure_logging, pipeline_run_id_var, current_entry_id_var, stage_timer,
 )
+
+configure_logging()
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="BrainXtend End-to-End Pipeline")
+
+configure_tracing()
 
 # ==========================================
 # FastAPI Dependency Injection
@@ -33,53 +37,74 @@ def get_vector_store() -> IdeaVectorStore:
     return IdeaVectorStore()
 
 
+@observe(name="brainxtend_pipeline")
 def execute_pipeline(notion_client: NotionConnector, extractor: NotionThoughtExtractor, router: SemanticRouter):
     """Background task to run the entire BrainXtend extraction and routing pipeline."""
-    logger.info("Starting BrainXtend Pipeline Execution...")
+    run_id = uuid4().hex
+    pipeline_run_id_var.set(run_id)
+    logger.info("Starting BrainXtend Pipeline Execution")
+
     try:
         db_a_id = os.getenv("NOTION_DATABASE_A_ID")
         if not db_a_id:
-            logger.error("NOTION_DATABASE_A_ID is missing from environment.")
+            logger.error("NOTION_DATABASE_A_ID is missing from environment")
             return
 
-        # 1. Fetch unprocessed entries from Database A
-        unprocessed_entries = notion_client.fetch_unprocessed_entries(db_a_id)
-        logger.info(f"Found {len(unprocessed_entries)} entries to process.")
-        
-        for entry in unprocessed_entries: 
+        with stage_timer("fetch"):
+            unprocessed_entries = notion_client.fetch_unprocessed_entries(db_a_id)
+
+        logger.info("Found %d entries to process", len(unprocessed_entries))
+
+        for entry in unprocessed_entries:
             entry_id = entry.get("id")
-            logger.info(f"Processing Entry ID: {entry_id}")
-            
-            # 2. Extract structured ideas using the LLM Agent
-            extraction_result = extractor.extract_from_entry(entry)
-            
+            current_entry_id_var.set(entry_id or "")
+            logger.info("Processing entry")
+
+            with stage_timer("extract"):
+                extraction_result = extractor.extract_from_entry(entry)
+
             if not extraction_result or not extraction_result.ideas:
-                logger.warning(f"No ideas extracted from entry {entry_id}. Skipping routing.")
+                logger.warning("No ideas extracted from entry — skipping routing")
                 continue
-                
-            # 3. Route each idea (Semantic match -> Merge, No Match -> Create)
+
             for idea in extraction_result.ideas:
                 try:
-                    router.route_idea(idea, source_entry_id=entry_id)
+                    with stage_timer("route"):
+                        router.route_idea(idea, source_entry_id=entry_id)
                 except Exception as e:
-                    logger.error(f"Failed to route idea '{idea.concept_name}': {e}")
-            
-            # 4. Mark the original entry as processed in Database A
-            try:
-                notion_client.mark_entry_processed(entry_id)
-            except Exception as e:
-                 logger.error(f"Failed to update Status to Processed for entry {entry_id}: {e}")
-                 # FALLBACK: DLQ Implementation. If we can't mark it Processed, mark it as Error 
-                 # so it isn't repeatedly ingested on the next cron run.
-                 try:
-                     notion_client.mark_entry_error(entry_id)
-                 except Exception as dlq_error:
-                     logger.critical(f"FATAL: Could not even mark {entry_id} as Error! {dlq_error}")
+                    logger.error(
+                        "Failed to route idea '%s'", idea.concept_name,
+                        extra={"error": {"type": type(e).__name__, "detail": str(e)}},
+                    )
 
-        logger.info("Pipeline Execution Completed.")
+            with stage_timer("mark_processed"):
+                try:
+                    notion_client.mark_entry_processed(entry_id)
+                except Exception as e:
+                    logger.error(
+                        "Failed to mark entry as Processed",
+                        extra={"error": {"type": type(e).__name__, "detail": str(e)}},
+                    )
+                    try:
+                        notion_client.mark_entry_error(entry_id)
+                    except Exception as dlq_error:
+                        logger.critical(
+                            "FATAL: Could not mark entry as Error either",
+                            extra={"error": {"type": type(dlq_error).__name__, "detail": str(dlq_error)}},
+                        )
+
+        logger.info("Pipeline Execution Completed")
 
     except Exception as e:
-        logger.error(f"Pipeline Execution Failed: {e}")
+        logger.error(
+            "Pipeline Execution Failed",
+            extra={"error": {"type": type(e).__name__, "detail": str(e)}},
+        )
+    finally:
+        try:
+            get_client().flush()
+        except Exception:
+            pass
 
 
 @app.post("/pipeline/run")
@@ -113,7 +138,8 @@ def search_idea(request: IdeaContent, vector_store: IdeaVectorStore = Depends(ge
         result = vector_store.search_similar_idea(request.summary, request.threshold)
         if not result:
             return {"match": False}
-        return {"match": True, "notion_page_id": result[0], "metadata": result[1]}
+        page_id, metadata, similarity = result
+        return {"match": True, "notion_page_id": page_id, "metadata": metadata, "similarity_score": similarity}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

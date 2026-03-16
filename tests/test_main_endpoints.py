@@ -1,6 +1,6 @@
 def test_search_endpoint_match(test_client, mock_vector_store):
     # Setup mock to return a match tuple
-    mock_vector_store.search_similar_idea.return_value = ("page_id_123", {"topic": "pytest"})
+    mock_vector_store.search_similar_idea.return_value = ("page_id_123", {"topic": "pytest"}, 0.92)
     
     payload = {"summary": "How to use pytest", "threshold": 0.85}
     response = test_client.post("/search", json=payload)
@@ -10,6 +10,7 @@ def test_search_endpoint_match(test_client, mock_vector_store):
     assert data["match"] is True
     assert data["notion_page_id"] == "page_id_123"
     assert data["metadata"] == {"topic": "pytest"}
+    assert data["similarity_score"] == 0.92
     
 
 def test_search_endpoint_no_match(test_client, mock_vector_store):

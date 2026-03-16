@@ -7,7 +7,7 @@ An asynchronous, AI-driven data pipeline that transforms unstructured Notion jou
 
 ---
 
-## 🗄️ Notion Database Schema (The Data Asset)
+## 🗄️ Notion Database Schema 
 
 The system relies on two relational Notion databases:
 

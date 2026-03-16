@@ -45,10 +45,10 @@ def test_search_similar_idea_match(mock_http_client, mock_embedding_fn, mock_out
         include=["metadatas", "distances"]
     )
     
-    # Verify result tuple (id, metadata)
     assert result is not None
     assert result[0] == "existing_idea_id_1"
     assert result[1] == {"concept": "Integration tests"}
+    assert result[2] == 0.9
 
 
 @patch("src.db.vector_store.embedding_functions.GoogleGenerativeAiEmbeddingFunction")

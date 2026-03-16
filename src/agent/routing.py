@@ -10,6 +10,8 @@ from dotenv import load_dotenv
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
+from langfuse import observe
+from langfuse.langchain import CallbackHandler as LangfuseCallbackHandler
 from src.agent.extraction import Idea
 from src.connectors.notion_connector import NotionConnector
 from src.db.vector_store import IdeaVectorStore
@@ -53,6 +55,7 @@ class SemanticRouter:
         merge_prompts_config = merge_config.get("system_prompts", {})
         merge_prompt_file = str(merge_prompts_config.get("merge", "merge_prompt.md"))
 
+        self.merge_model_name = merge_model
         self.merge_llm = ChatGoogleGenerativeAI(
             model=merge_model, 
             temperature=merge_temperature
@@ -74,26 +77,30 @@ class SemanticRouter:
         ])
         self.merge_chain = self.merge_prompt | self.merge_llm
 
+    @observe(name="route_idea")
     def route_idea(self, new_idea, source_entry_id: str) -> str: # new_idea is of type Idea (from extraction.py)
         """
         Executes the core routing logic for a single extracted idea.
         """
-        logger.info(f"Routing idea: '{new_idea.concept_name}'")
-        
-        # 1. Query the Vector DB
+        logger.info("Routing idea: '%s'", new_idea.concept_name)
+
         match = self.vector_store.search_similar_idea(
-            concept_summary=new_idea.brief_summary, 
-            threshold=0.85
+            concept_summary=new_idea.brief_summary,
+            threshold=0.85,
         )
 
         if match:
-            # BRANCH A: MERGE LOGIC
-            existing_page_id, existing_metadata = match
-            logger.info(f"--> Triggering Branch A (MERGE) with Page ID: {existing_page_id}")
+            existing_page_id, existing_metadata, similarity = match
+            logger.info(
+                "Route decision: MERGE with page %s", existing_page_id,
+                extra={"similarity_score": similarity, "route_decision": "merge"},
+            )
             return self._execute_merge(new_idea, existing_page_id, existing_metadata, source_entry_id)
         else:
-            # BRANCH B: CREATE LOGIC
-            logger.info("--> Triggering Branch B (CREATE NEW)")
+            logger.info(
+                "Route decision: CREATE NEW",
+                extra={"route_decision": "create"},
+            )
             return self._execute_create(new_idea, source_entry_id)
 
     def _retry_notion_operation(self, func, *args, **kwargs) -> Any:
@@ -114,6 +121,7 @@ class SemanticRouter:
                 logger.warning(f"Notion API error: {e}. Retrying {attempt}/{max_retries} in {sleep_time}s...")
                 time.sleep(sleep_time)
 
+    @observe(name="merge_idea")
     def _execute_merge(self, new_idea, existing_page_id: str, existing_metadata: Dict[str, Any], source_entry_id: str) -> str:
         """Handles updating an existing concept."""
         logger.info(f"Executing MERGE for Idea: {new_idea.concept_name}")
@@ -134,17 +142,35 @@ class SemanticRouter:
         if not any(rel.get("id") == source_entry_id for rel in existing_relations):
             existing_relations.append({"id": source_entry_id})
         
-        # 2. Pass BOTH the old summary and the new_idea to an LLM to write a combined summary.
-        logger.info("Synthesizing combined summary via LLM...")
+        logger.info(
+            "Synthesizing combined summary via LLM",
+            extra={"model_name": self.merge_model_name},
+        )
         try:
-            llm_response = self.merge_chain.invoke({
-                "old_summary": old_summary,
-                "new_summary": new_idea.brief_summary
-            })
+            langfuse_handler = LangfuseCallbackHandler()
+            llm_response = self.merge_chain.invoke(
+                {"old_summary": old_summary, "new_summary": new_idea.brief_summary},
+                config={"callbacks": [langfuse_handler]}
+            )
             combined_summary = llm_response.content.strip()
+
+            token_count = None
+            if hasattr(llm_response, "usage_metadata") and llm_response.usage_metadata:
+                token_count = llm_response.usage_metadata.get("total_tokens")
+
+            logger.info(
+                "LLM merge synthesis complete",
+                extra={"model_name": self.merge_model_name, "token_count": token_count},
+            )
         except Exception as e:
-            logger.error(f"LLM Merge Failed: {e}")
-            combined_summary = f"{old_summary}\n\n{new_idea.brief_summary}" # Fallback
+            logger.error(
+                "LLM Merge Failed — falling back to concatenation",
+                extra={
+                    "model_name": self.merge_model_name,
+                    "error": {"type": type(e).__name__, "detail": str(e)},
+                },
+            )
+            combined_summary = f"{old_summary}\n\n{new_idea.brief_summary}"
             
         # 3. Calculate new maturity score (e.g., min(10, old_score + new_idea.maturity_score)).
         old_score = existing_metadata.get("maturity_score", 1)
@@ -172,7 +198,11 @@ class SemanticRouter:
                 relations=existing_relations
             )
         except Exception as e:
-            logger.error(f"Failed to update Notion for ID {existing_page_id}. Aborting Vector DB update.")
+            logger.error(
+                "Failed to update Notion for page %s — aborting Vector DB update",
+                existing_page_id,
+                extra={"error": {"type": type(e).__name__, "detail": str(e)}},
+            )
             return "merge_failed_notion_error"
         
         # 5. Use vector_store.upsert_idea() to update the embedding with the new combined summary.
@@ -191,6 +221,7 @@ class SemanticRouter:
         logger.info(f"MERGE Complete for {existing_page_id}")
         return "merge_completed"
 
+    @observe(name="create_idea")
     def _execute_create(self, new_idea, source_entry_id: str) -> str:
         """Handles creating a brand new concept."""
         logger.info(f"Executing CREATE for Idea: {new_idea.concept_name}")
@@ -208,7 +239,11 @@ class SemanticRouter:
                 open_questions=open_questions
             )
         except Exception as e:
-            logger.error(f"Failed to create new Notion page for '{new_idea.concept_name}'. Aborting Vector DB update.")
+            logger.error(
+                "Failed to create new Notion page for '%s' — aborting Vector DB update",
+                new_idea.concept_name,
+                extra={"error": {"type": type(e).__name__, "detail": str(e)}},
+            )
             return "create_failed_notion_error"
         
         # 2. Format Flat Metadata for Vector Store

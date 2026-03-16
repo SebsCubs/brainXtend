@@ -7,11 +7,6 @@ from dotenv import load_dotenv
 from notion_client import Client
 from notion_client.errors import APIResponseError
 
-# Configure production-style logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-)
 logger = logging.getLogger(__name__)
 
 class NotionConnector:

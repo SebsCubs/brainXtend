@@ -5,6 +5,7 @@ from typing import Optional, Dict, Any, Tuple
 import chromadb
 from chromadb.utils import embedding_functions
 from dotenv import load_dotenv
+from langfuse import observe
 
 logger = logging.getLogger(__name__)
 
@@ -40,17 +41,18 @@ class IdeaVectorStore:
         )
         logger.info(f"Vector Store initialized. Current Idea count: {self.collection.count()}")
 
-    def search_similar_idea(self, concept_summary: str, threshold: float = 0.85) -> Optional[Tuple[str, Dict[str, Any]]]:
+    @observe(name="vector_search")
+    def search_similar_idea(self, concept_summary: str, threshold: float = 0.85) -> Optional[Tuple[str, Dict[str, Any], float]]:
         """
         Queries the DB for an existing idea.
-        Returns a tuple of (Notion_Page_ID, Metadata) if a match > threshold is found.
+        Returns (Notion_Page_ID, Metadata, similarity_score) if a match
+        above *threshold* is found, otherwise None.
         """
-        # Cosine distance = 1 - cosine similarity
         max_distance = 1.0 - threshold
-        
+
         results = self.collection.query(
             query_texts=[concept_summary],
-            n_results=1, # We only care about the absolute closest match
+            n_results=1,
             include=["metadatas", "distances"]
         )
 
@@ -58,16 +60,25 @@ class IdeaVectorStore:
             return None
 
         closest_distance = results['distances'][0][0]
-        
+        similarity = round(1.0 - closest_distance, 4)
+
         if closest_distance <= max_distance:
             matched_id = results['ids'][0][0]
             metadata = results['metadatas'][0][0]
-            logger.info(f"Match found! ID: {matched_id} | Distance: {closest_distance:.3f}")
-            return (matched_id, metadata)
-        
-        logger.info(f"No match found. Closest distance was {closest_distance:.3f} (Required < {max_distance:.3f})")
+            logger.info(
+                "Match found: %s", matched_id,
+                extra={"similarity_score": similarity},
+            )
+            return (matched_id, metadata, similarity)
+
+        logger.info(
+            "No match found (closest similarity %.3f, required >= %.2f)",
+            similarity, threshold,
+            extra={"similarity_score": similarity},
+        )
         return None
 
+    @observe(name="vector_upsert")
     def upsert_idea(self, notion_page_id: str, summary: str, metadata: Dict[str, Any]):
         """Inserts or updates an idea in the vector space."""
         self.collection.upsert(
