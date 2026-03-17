@@ -213,6 +213,17 @@ On first boot, `langfuse-web` automatically creates:
 
 The `brainxtend-api` service is pre-configured with the same keys, so traces flow immediately after `docker compose up` — no manual UI setup needed.
 
+**Important:** Headless init only runs when the Langfuse database is **empty** (no existing organization or user). It creates the org, project, user, and API keys **only if they don't already exist**. If you previously opened the Langfuse UI and created a user or org manually, init will not create the pre-configured project/keys. Use one of the following:
+
+- **Clean install (recommended for first-time):** Remove Langfuse data so init can run, then start fresh:
+  ```bash
+  docker compose down -v
+  docker compose up -d
+  ```
+  Wait 2–3 minutes (Langfuse migrations + 60s API delay), then open http://localhost:3000 and log in with **admin@brainxtend.local** / **brainxtend-admin**. You should see the **BrainXtend** org, **BrainXtend Pipeline** project, and API keys in Project Settings → API Keys.
+
+- **Keep existing Langfuse data:** Create a project in the UI, then go to Project Settings → API Keys and create a key pair. Copy the public and secret keys into `docker-compose.yml` (under `brainxtend-api` → `environment`: `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`) or into your `.env`, then restart the API.
+
 #### Data volumes
 
 | Volume | Stores |

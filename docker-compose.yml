@@ -10,9 +10,14 @@
 #   Langfuse UI      → http://localhost:3000  (admin@brainxtend.local / brainxtend-admin)
 #   ChromaDB         → http://localhost:8000
 #
-# Langfuse is auto-provisioned with a project and API keys so the BrainXtend
-# API can send traces immediately — no manual setup required.
+# Langfuse is auto-provisioned with a project and API keys on first boot.
+# brainxtend-api starts 60s after langfuse-web (to allow migrations + init),
+# then validates that Langfuse keys and project exist and exits if not.
 # =============================================================================
+
+networks:
+  default:
+    name: brainxtend_default
 
 services:
   # ===========================================================================
@@ -33,8 +38,11 @@ services:
     ports:
       - "8082:8080"
     depends_on:
-      - chroma-db
-      - langfuse-web
+      chroma-db:
+        condition: service_started
+      langfuse-web:
+        condition: service_started
+    command: ["sh", "-c", "sleep 60 && exec uvicorn src.main:app --host 0.0.0.0 --port 8080"]
     environment:
       - CHROMA_HOST=chroma-db
       - CHROMA_PORT=8000
@@ -67,7 +75,7 @@ services:
         DATABASE_URL: postgresql://langfuse:langfuse@langfuse-postgres:5432/langfuse
         NEXTAUTH_URL: http://localhost:3000
         SALT: brainxtend-salt-change-me
-        ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+        ENCRYPTION_KEY: 0bf3832b3237bcdbaa2b49958a4bca3388727960c78965ec680800a3d86e545c
         TELEMETRY_ENABLED: "false"
         LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false"
         # ClickHouse
@@ -88,7 +96,7 @@ services:
         LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
         LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
         LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: miniosecret
-        LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://localhost:9090
+        LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
         LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
         LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
         LANGFUSE_S3_BATCH_EXPORT_ENABLED: "false"
@@ -132,9 +140,10 @@ services:
       - langfuse_postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U langfuse"]
-      interval: 3s
-      timeout: 3s
+      interval: 5s
+      timeout: 5s
       retries: 10
+      start_period: 30s
 
   langfuse-clickhouse:
     image: docker.io/clickhouse/clickhouse-server
@@ -151,14 +160,14 @@ services:
       - langfuse_clickhouse_data:/var/lib/clickhouse
       - langfuse_clickhouse_logs:/var/log/clickhouse-server
     healthcheck:
-      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
       interval: 5s
       timeout: 5s
       retries: 10
       start_period: 1s
 
   langfuse-minio:
-    image: cgr.dev/chainguard/minio
+    image: quay.io/minio/minio:latest
     restart: always
     entrypoint: sh
     command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
@@ -188,7 +197,7 @@ services:
     volumes:
       - langfuse_redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "-a", "langfuse-redis-secret", "--no-auth-warning", "ping"]
       interval: 3s
       timeout: 10s
       retries: 10
